@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel Paint</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Arial, sans-serif; background:#1e1f26; color:#eee; display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+  .grp { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  label { font-size:13px; color:#bbb; }
+  input[type=number] { width:60px; padding:5px; background:#15161b; color:#fff; border:1px solid #444; border-radius:4px; }
+  input[type=text], textarea { padding:5px; background:#15161b; color:#fff; border:1px solid #444; border-radius:4px; font-family:inherit; font-size:13px; }
+  select { padding:5px; background:#15161b; color:#fff; border:1px solid #444; border-radius:4px; }
+  button { background:#3d4052; color:#fff; border:1px solid #555; padding:6px 10px; border-radius:5px; cursor:pointer; font-size:13px; }
+  button:hover { background:#4d5168; }
+  button.active { background:#4a7bff; border-color:#7aa0ff; }
+  button.primary { background:#2e9e5b; border-color:#4bd081; }
+  button.primary:hover { background:#38b56a; }
+  input[type=color] { width:44px; height:34px; padding:0; border:1px solid #555; background:none; cursor:pointer; }
+  .chk { display:flex; align-items:center; gap:4px; font-size:13px; color:#bbb; }
+  .row { display:flex; align-items:center; gap:6px; justify-content:space-between; }
+
+  /* Řádek 1 */
+  #row1 { padding:6px 12px; background:#2a2c36; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; border-bottom:1px solid #000; }
+  #row1 .grp + .grp { padding-left:16px; border-left:1px solid #444; }
+
+  /* Řádek 2 – sekce */
+  #row2 { background:#24262f; display:flex; flex-wrap:wrap; gap:4px; padding:6px 12px 0; border-bottom:1px solid #000; }
+  .tab { border-radius:6px 6px 0 0; border-bottom:none; background:#32354a; padding:7px 14px; }
+  .tab.active { background:#4a7bff; border-color:#7aa0ff; }
+  #panels { background:#2c2f3d; border-bottom:1px solid #000; display:none; }
+  #panels.open { display:block; }
+  .sec:not(.show) { display:none !important; }
+  .sec { border-right:none !important; }
+  .sec .cap { display:none; }
+  .sec { padding:6px 12px 4px; border-right:1px solid #3a3d4c; display:flex; flex-direction:column; gap:4px; }
+  .sec .body { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:flex-start; flex:1; }
+  .sec .cap { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#9ab; text-align:center; border-top:1px solid #3a3d4c; padding-top:2px; }
+  .col { display:flex; flex-direction:column; gap:4px; }
+  .tools { display:grid; grid-template-columns:repeat(3,auto); gap:4px; }
+  .tools button { padding:5px 8px; text-align:left; white-space:nowrap; }
+  .shapes { display:grid; grid-template-columns:repeat(6,34px); gap:4px; }
+  .shapes button { padding:5px 0; font-size:17px; line-height:1; height:32px; }
+  .params .row { gap:8px; } .params .row label { white-space:nowrap; }
+  #palette, #recent { display:grid; grid-template-columns:repeat(10,18px); gap:3px; }
+  #palette div, #recent div { width:18px; height:18px; border:1px solid #000; cursor:pointer; border-radius:2px; }
+  #recent:empty::before { content:'zatím nic'; font-size:11px; color:#667; grid-column:1/-1; }
+  .rgb input { width:54px; }
+  #hex { width:84px; font-family:monospace; padding:5px; background:#15161b; color:#fff; border:1px solid #444; border-radius:4px; }
+  #cur { width:34px; height:34px; border:2px solid #fff; border-radius:4px; }
+  .hint { font-size:11px; color:#889; max-width:230px; }
+
+  #main { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; overflow:auto; display:flex; padding:20px; }
+  #wrap { position:relative; margin:auto; flex:none; box-shadow:0 0 0 1px #000, 0 6px 24px #0008;
+    background-color:#fff;
+    background-image:linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%),linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%);
+    background-size:16px 16px; background-position:0 0,8px 8px; }
+  canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; }
+  #wrap.smooth #draw { image-rendering:auto; }
+  .guide { position:absolute; pointer-events:none; display:none; }
+  #gv { left:50%; top:0; bottom:0; border-left:1px dashed #ff3dd8; }
+  #gh { top:50%; left:0; right:0; border-top:1px dashed #ff3dd8; }
+  #grid, #ghost { position:absolute; left:0; top:0; pointer-events:none; }
+  #draw { touch-action:none; cursor:crosshair; }
+  #status { padding:4px 12px; font-size:12px; background:#2a2c36; border-top:1px solid #000; color:#aaa; display:flex; justify-content:space-between; }
+  dialog { background:#2a2c36; color:#eee; border:1px solid #555; border-radius:8px; padding:18px; }
+  dialog::backdrop { background:#000a; }
+  @media (max-width:700px){ #row1 .grp + .grp{border-left:none;padding-left:0;} .sec{width:100%;border-right:none;border-bottom:1px solid #3a3d4c;} }
+</style>
+</head>
+<body>
+
+<!-- ŘÁDEK 1: plátno, historie, zoom -->
+<div id="row1">
+  <div class="grp">
+    <label>Šířka</label><input type="number" id="w" value="64" min="1" max="1024">
+    <label>Výška</label><input type="number" id="h" value="64" min="1" max="1024">
+    <button id="newBtn">Nové plátno</button>
+  </div>
+  <div class="grp">
+    <button id="undoBtn" title="Ctrl+Z">↶ Zpět</button>
+    <button id="redoBtn" title="Ctrl+Y">↷ Vpřed</button>
+    <button id="clearBtn">Vymazat</button>
+  </div>
+  <div class="grp">
+    <label>Zoom</label>
+    <button id="zOut">−</button><span id="zLabel" style="min-width:44px;text-align:center;font-size:13px">8×</span><button id="zIn">+</button>
+    <button id="zFit">Přizpůsobit</button>
+    <label class="chk"><input type="checkbox" id="gridChk" checked> Mřížka</label>
+  </div>
+  <div class="grp">
+    <label>Plátno</label>
+    <select id="canvasMode"><option value="pixel">Pixelové</option><option value="classic">Klasické (hladké)</option></select>
+  </div>
+  <div class="grp">
+    <label>Zrcadlení</label>
+    <select id="mirror"><option value="none">Vypnuto</option><option value="h">Vodorovně ↔</option><option value="v">Svisle ↕</option><option value="both">Obojí (4×)</option></select>
+  </div>
+</div>
+
+<!-- ŘÁDEK 2: sekce (záložky) -->
+<div id="row2">
+  <button class="tab" data-tab="tvary">▭ Tvary</button>
+  <button class="tab" data-tab="geometrie">📐 Geometrie</button>
+  <button class="tab" data-tab="stetce">✏️ Štětce</button>
+  <button class="tab" data-tab="barvy">🎨 Barvy</button>
+  <button class="tab" data-tab="texty">🔤 Texty</button>
+  <button class="tab" data-tab="vyber">⬚ Výběr</button>
+  <button class="tab" data-tab="soubor">📂 Vložit / uložit</button>
+</div>
+<div id="panels">
+
+  <!-- TVARY -->
+  <div class="sec" data-sec="tvary">
+    <div class="body">
+      <div class="shapes" id="shapes">
+        <button data-shape="rect" title="Obdélník">▭</button>
+        <button data-shape="square" title="Čtverec">◻</button>
+        <button data-shape="circle" title="Kruh">●</button>
+        <button data-shape="ellipse" title="Elipsa">⬭</button>
+        <button data-shape="line" title="Čára">╱</button>
+        <button data-shape="triangle" title="Trojúhelník">△</button>
+        <button data-shape="star" title="Hvězda">★</button>
+        <button data-shape="diamond" title="Kosočtverec">◇</button>
+        <button data-shape="hexagon" title="Šestiúhelník">⬡</button>
+        <button data-shape="polygon" title="Mnohoúhelník">⬠</button>
+        <button data-shape="heart" title="Srdce">♥</button>
+        <button data-shape="moon" title="Srp (měsíc)">☾</button>
+        <button data-tool="line2" title="Čára mezi dvěma body – klikni na začátek a pak na konec (L)" style="grid-column:span 2;font-size:12px">📏 Čára 2 body</button>
+      </div>
+      <div class="col params">
+        <div class="row"><label id="l1">A</label><input type="number" id="p1" min="1" max="1024" value="20"></div>
+        <div class="row" id="rowP2"><label id="l2">B</label><input type="number" id="p2" min="0" max="1024" value="12"></div>
+        <label class="chk"><input type="checkbox" id="filled" checked> Vyplnit (vypnout = jen obrys)</label>
+        <div class="row" id="rowOutline"><label>Obrys px</label><input type="number" id="outline" min="1" max="50" value="1"></div>
+      </div>
+    </div>
+    <div class="cap">Tvary</div>
+  </div>
+
+  <!-- GEOMETRIE -->
+  <div class="sec" data-sec="geometrie">
+    <div class="body">
+      <div class="col params">
+        <button data-tool="arc" title="Kružítko – klikni na střed (K)">🧭 Kružítko</button>
+        <div class="row"><label>Poloměr R</label><input type="number" id="gR" min="1" max="1000" value="20"></div>
+        <div class="row"><label>Od úhlu °</label><input type="number" id="gA1" value="0"></div>
+        <div class="row"><label>Do úhlu °</label><input type="number" id="gA2" value="180"></div>
+        <select id="gArcMode">
+          <option value="arc">Jen oblouk</option>
+          <option value="segment">Úseč (oblouk + tětiva)</option>
+          <option value="sector">Výseč (ke středu)</option>
+        </select>
+        <div class="hint">Úhly jdou proti směru hodin: 0° = doprava, 90° = nahoru. 0 → 180 je horní půlkruh (kopec).</div>
+      </div>
+      <div class="col params">
+        <button data-tool="ray" title="Přímka / polopřímka (P)">📏 Přímka / polopřímka</button>
+        <select id="gRayKind">
+          <option value="line">Přímka (nekonečná oběma směry)</option>
+          <option value="ray">Polopřímka (od bodu dál)</option>
+        </select>
+        <select id="gRayDir">
+          <option value="click">Směr druhým kliknutím</option>
+          <option value="angle">Směr zadaným úhlem</option>
+        </select>
+        <div class="row" id="gRayAngRow"><label>Úhel °</label><input type="number" id="gRayAng" value="45"></div>
+        <div class="hint">Klikni na bod (a případně na druhý bod určující směr).</div>
+      </div>
+      <div class="col params">
+        <button data-tool="tri" title="Trojúhelník podle stran a úhlů – klikni pro vložení">△ Trojúhelník</button>
+        <select id="gTriMode">
+          <option value="sss">3 strany (a, b, c)</option>
+          <option value="sas">2 strany + úhel mezi nimi (a, b, γ)</option>
+          <option value="asa">strana + 2 úhly (c, α, β)</option>
+        </select>
+        <div class="row" id="rowTa"><label>Strana a</label><input type="number" id="gTa" min="1" value="30"></div>
+        <div class="row" id="rowTb"><label>Strana b</label><input type="number" id="gTb" min="1" value="40"></div>
+        <div class="row" id="rowTc"><label>Strana c</label><input type="number" id="gTc" min="1" value="50"></div>
+        <div class="row" id="rowTal"><label>Úhel α °</label><input type="number" id="gTal" min="1" max="179" value="37"></div>
+        <div class="row" id="rowTbe"><label>Úhel β °</label><input type="number" id="gTbe" min="1" max="179" value="53"></div>
+        <div class="row" id="rowTga"><label>Úhel γ °</label><input type="number" id="gTga" min="1" max="179" value="90"></div>
+      </div>
+      <div class="col params">
+        <div class="row"><label>Otočení °</label><input type="number" id="gTRot" value="0"></div>
+        <div class="row"><label>Kotva</label>
+          <select id="gTAnchor"><option value="c">Střed</option><option value="0">Vrchol A</option><option value="1">Vrchol B</option><option value="2">Vrchol C</option></select>
+        </div>
+        <label class="chk"><input type="checkbox" id="gFilled" checked> Vyplnit trojúhelník</label>
+        <div class="row"><label>Tloušťka čáry px</label><input type="number" id="gThick" min="1" max="50" value="1"></div>
+        <div class="hint" id="gTriInfo"></div>
+      </div>
+    </div>
+    <div class="cap">Geometrie</div>
+  </div>
+
+  <!-- ŠTĚTCE -->
+  <div class="sec" data-sec="stetce">
+    <div class="body">
+      <div class="col">
+        <div class="tools">
+          <button data-tool="pen" class="active" title="Štětec (B)">✏️ Štětec</button>
+          <button data-tool="eraser" title="Guma (E)">🧽 Guma</button>
+          <button data-tool="spray" title="Spray (S)">💨 Spray</button>
+          <button data-tool="fill" title="Výplň oblasti (G)">🪣 Výplň</button>
+          <button data-tool="pick" title="Kapátko (I)">💧 Kapátko</button>
+          <button data-tool="blend" title="Blend – promíchá barvy a zahladí okraje (M)">🌫️ Blend</button>
+          <button data-tool="stamp" title="Zkopíruje čtverec z plátna a pak jím maluje (C). Alt+klik = nová kopie" style="grid-column:span 2">📋 Kopie čtverce</button>
+          <button id="stampReset" title="Zahodit kopii a vybrat novou">↺ Nová</button>
+        </div>
+        <button id="fillAll" title="Vyplní celé plátno aktuální barvou">🎨 Vyplnit celý obrázek</button>
+      </div>
+      <div class="col params">
+        <div class="row"><label>Velikost (0–30)</label><input type="number" id="size" min="0" max="30" value="1"></div>
+        <input type="range" id="sizeR" min="0" max="30" value="1">
+        <div class="row"><label>Tvar</label>
+          <select id="bshape"><option value="round">Kulatý</option><option value="square">Čtvercový</option></select>
+        </div>
+      </div>
+      <div class="col params">
+        <div class="row"><label>Spray %</label><input type="number" id="density" min="1" max="100" value="30"></div>
+        <div class="row"><label>Blend %</label><input type="number" id="strength" min="1" max="100" value="50"></div>
+        <div class="row"><label>Kopie px</label><input type="number" id="stampSize" min="1" max="200" value="16"></div>
+      </div>
+    </div>
+    <div class="cap">Štětce a nástroje</div>
+  </div>
+
+  <!-- BARVY -->
+  <div class="sec" data-sec="barvy">
+    <div class="body">
+      <div class="col">
+        <div class="grp">
+          <div id="cur" title="Aktuální barva"></div>
+          <input type="color" id="picker" value="#000000" title="Kolo barev">
+          <input id="hex" value="#000000" maxlength="7" title="HEX barva">
+        </div>
+        <div class="grp rgb">
+          <label>R</label><input type="number" id="r" min="0" max="255" value="0">
+          <label>G</label><input type="number" id="g" min="0" max="255" value="0">
+          <label>B</label><input type="number" id="b" min="0" max="255" value="0">
+        </div>
+      </div>
+      <div class="col">
+        <div id="palette"></div>
+        <div id="recent" title="Poslední použité"></div>
+      </div>
+    </div>
+    <div class="cap">Barvy</div>
+  </div>
+
+  <!-- TEXTY -->
+  <div class="sec" data-sec="texty">
+    <div class="body">
+      <div class="col">
+        <textarea id="textInput" rows="2" style="width:170px;resize:vertical" placeholder="Text…">Text</textarea>
+        <button data-tool="text" title="Klikni na plátno pro vložení (T)">🔤 Vložit textové pole</button>
+      </div>
+      <div class="col params">
+        <div class="row"><label>Velikost px</label><input type="number" id="tSize" min="4" max="300" value="16"></div>
+        <select id="tFont">
+          <option value="sans-serif">Sans-serif</option>
+          <option value="serif">Serif</option>
+          <option value="monospace">Monospace</option>
+          <option value="Arial">Arial</option>
+          <option value="'Courier New'">Courier New</option>
+          <option value="Impact">Impact</option>
+          <option value="'Comic Sans MS'">Comic Sans</option>
+        </select>
+        <div class="grp"><label class="chk"><input type="checkbox" id="tBold"> <b>B</b></label><label class="chk"><input type="checkbox" id="tItalic"> <i>I</i></label></div>
+      </div>
+    </div>
+    <div class="cap">Texty</div>
+  </div>
+
+  <!-- VÝBĚR -->
+  <div class="sec" data-sec="vyber">
+    <div class="body">
+      <div class="col">
+        <div class="tools">
+          <button data-tool="select" title="Výběr obdélníku (V)" style="grid-column:span 2">⬚ Výběr oblasti</button>
+          <button id="selAll">Vybrat vše</button>
+          <button id="selRotR" title="Otočit o 90° doprava">↻ 90°</button>
+          <button id="selRotL" title="Otočit o 90° doleva">↺ 90°</button>
+          <button id="selFlipH" title="Překlopit zleva doprava">⇋ Vodorovně</button>
+          <button id="selFlipV" title="Překlopit shora dolů">⇅ Svisle</button>
+          <button id="selDup" title="Nechá kopii na místě a výběr jde dál posouvat">⎘ Duplikovat</button>
+          <button id="selOk" title="Enter">✔ Potvrdit</button>
+          <button id="selDel" title="Delete">🗑 Smazat</button>
+          <button id="selNone">Zrušit výběr</button>
+        </div>
+      </div>
+      <div class="hint">Tažením po plátně vybereš oblast. Tažením uvnitř výběru ji posuneš, šipky posouvají o 1 px. Enter = potvrdit, Esc = vrátit posun, Delete = smazat.</div>
+    </div>
+    <div class="cap">Výběr</div>
+  </div>
+
+  <!-- VLOŽIT / ULOŽIT -->
+  <div class="sec" data-sec="soubor">
+    <div class="body">
+      <div class="col">
+        <button id="importBtn">📂 Import obrázku</button>
+        <button id="saveBtn" class="primary">💾 Export (PNG)</button>
+        <button id="rateBtn" title="AI ohodnotí, jak moc kresba vypadá jako zadaný motiv">🎯 Rate my art</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+    </div>
+    <div class="cap">Vložit / uložit</div>
+  </div>
+</div>
+</div>
+
+<div id="main">
+  <div id="stage">
+    <div id="wrap">
+      <canvas id="draw"></canvas>
+      <canvas id="ghost"></canvas>
+      <canvas id="grid"></canvas>
+      <div id="gv" class="guide"></div><div id="gh" class="guide"></div>
+    </div>
+  </div>
+</div>
+<div id="status"><span id="pos">–</span><span id="info"></span></div>
+
+<!-- Save dialog -->
+<dialog id="saveDlg">
+  <h3 style="margin-top:0">Uložit PNG</h3>
+  <div class="row" style="margin-bottom:8px"><label>Název souboru</label><input type="text" id="saveName" value="pixel-art" style="width:150px;padding:5px;background:#15161b;color:#fff;border:1px solid #444;border-radius:4px"></div>
+  <div class="row" style="margin-bottom:6px"><label>Zvětšení (1–64×)</label><input type="number" id="saveScale" value="1" min="1" max="64"></div>
+  <div id="saveInfo" style="font-size:12px;color:#9ab;margin-bottom:12px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="saveCancel">Zrušit</button>
+    <button id="saveOk" class="primary">Stáhnout</button>
+  </div>
+</dialog>
+
+<!-- New canvas confirm dialog -->
+<dialog id="newDlg">
+  <h3 style="margin-top:0">Nové plátno</h3>
+  <div id="newInfo" style="font-size:13px;color:#bbb;margin-bottom:12px">Nové plátno smaže aktuální kresbu. Pokračovat?</div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="newCancel">Zrušit</button>
+    <button id="newOk" class="primary">Vytvořit</button>
+  </div>
+</dialog>
+
+<!-- Rate my art dialog -->
+<dialog id="rateDlg" style="width:min(420px,92vw)">
+  <h3 style="margin-top:0">🎯 Rate my art</h3>
+  <div style="font-size:13px;color:#bbb;margin-bottom:8px">Napiš, co kresba představuje, a AI ohodnotí, kolik z 10 tomu odpovídá.</div>
+  <div class="row" style="margin-bottom:10px"><input type="text" id="rateSubject" maxlength="60" placeholder="např. kočka" style="flex:1"></div>
+  <div id="rateOut" style="min-height:70px;font-size:14px;line-height:1.4;margin-bottom:12px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="rateClose">Zavřít</button>
+    <button id="rateGo" class="primary">Ohodnotit</button>
+  </div>
+</dialog>
+
+<!-- Import dialog -->
+<dialog id="impDlg">
+  <h3 style="margin-top:0">Import obrázku jako pixel art</h3>
+  <div style="font-size:13px;color:#bbb;margin-bottom:10px">Obrázek se zmenší na zadané rozlišení.</div>
+  <div class="grp" style="margin-bottom:10px">
+    <label>Šířka</label><input type="number" id="iw" min="1" max="1024">
+    <label>Výška</label><input type="number" id="ih" min="1" max="1024">
+  </div>
+  <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="keepRatio" checked> Zachovat poměr stran (při změně šířky se dopočítá výška)</label>
+  <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="smooth" checked> Vyhlazené zmenšení (hezčí výsledek)</label>
+  <label class="chk" style="margin-bottom:12px"><input type="checkbox" id="newCanvasChk" checked> Vytvořit nové plátno v tomto rozlišení</label>
+  <div style="text-align:center;margin-bottom:12px"><canvas id="prev" style="max-width:260px;max-height:200px;image-rendering:pixelated;border:1px solid #555;margin:auto"></canvas></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button id="impCancel">Zrušit</button>
+    <button id="impOk" class="primary">Importovat</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  // ⚙️ Adresa tvého Cloudflare Workeru (viz návod), např. 'https://pixel-rate.tvujucet.workers.dev'
+  const AI_URL = '';
+
+  const $ = id => document.getElementById(id);
+  const draw = $('draw'), ctx = draw.getContext('2d', { willReadFrequently:true });
+  const grid = $('grid'), gctx = grid.getContext('2d');
+  const ghost = $('ghost'), ghctx = ghost.getContext('2d');
+  let W = 64, H = 64, zoom = 8;
+  let color = [0,0,0];
+  let tool = 'pen';
+  let curShape = 'rect';
+  let undoStack = [], redoStack = [];
+  let drawing = false, last = null;
+  let recent = [];
+  let shapeCache = null; // {canvas, cx, cy}
+  let lastCell = null;
+  let textCache = null;
+  let arcCache = null, triCache = null;
+  let sizeOverride = null;
+  let lineStart = null;
+  let stampClip = null;
+  let sel = null, selMode = null;
+
+  // ---------- Canvas setup ----------
+  function newCanvas(w, h) {
+    sel = null; selMode = null;
+    W = Math.max(1, Math.min(1024, w|0)); H = Math.max(1, Math.min(1024, h|0));
+    draw.width = W; draw.height = H;
+    ghost.width = W; ghost.height = H;
+    ctx.clearRect(0,0,W,H);
+    undoStack = []; redoStack = [];
+    $('w').value = W; $('h').value = H;
+    fit();
+  }
+  function applyZoom() {
+    for (const c of [draw, ghost]) { c.style.width = W*zoom + 'px'; c.style.height = H*zoom + 'px'; }
+    $('zLabel').textContent = zoom + '×';
+    drawGrid();
+    $('info').textContent = `${W} × ${H} px`;
+  }
+  function fit() {
+    const st = $('stage');
+    const z = Math.floor(Math.min((st.clientWidth-50)/W, (st.clientHeight-50)/H));
+    zoom = Math.max(1, Math.min(64, z));
+    applyZoom();
+  }
+  function drawGrid() {
+    const show = $('gridChk').checked && zoom >= 6 && $('canvasMode').value === 'pixel';
+    grid.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    grid.width = W*zoom; grid.height = H*zoom;
+    grid.style.width = grid.width+'px'; grid.style.height = grid.height+'px';
+    gctx.clearRect(0,0,grid.width,grid.height);
+    gctx.strokeStyle = 'rgba(0,0,0,.25)'; gctx.lineWidth = 1;
+    gctx.beginPath();
+    for (let x=0;x<=W;x++){ gctx.moveTo(x*zoom+.5,0); gctx.lineTo(x*zoom+.5,H*zoom); }
+    for (let y=0;y<=H;y++){ gctx.moveTo(0,y*zoom+.5); gctx.lineTo(W*zoom,y*zoom+.5); }
+    gctx.stroke();
+  }
+
+  // ---------- Undo ----------
+  function snapshot() {
+    undoStack.push(ctx.getImageData(0,0,W,H));
+    if (undoStack.length > 60) undoStack.shift();
+    redoStack = [];
+  }
+  function undo() {
+    if (sel && sel.floating) { cancelSel(); updateGhost(); return; }
+    if (!undoStack.length) return;
+    redoStack.push(ctx.getImageData(0,0,W,H));
+    ctx.putImageData(undoStack.pop(),0,0);
+  }
+  function redo() {
+    if (sel && sel.floating) return;
+    if (!redoStack.length) return;
+    undoStack.push(ctx.getImageData(0,0,W,H));
+    ctx.putImageData(redoStack.pop(),0,0);
+  }
+
+  // ---------- Color ----------
+  const clamp = v => Math.max(0, Math.min(255, v|0));
+  const toHex = c => '#' + c.map(v => v.toString(16).padStart(2,'0')).join('');
+  function setColor(c, addRecent) {
+    color = c.map(clamp);
+    const hex = toHex(color);
+    $('picker').value = hex; $('hex').value = hex;
+    $('r').value = color[0]; $('g').value = color[1]; $('b').value = color[2];
+    $('cur').style.background = hex;
+    shapeCache = null; textCache = null; arcCache = null; triCache = null; updateGhost();
+    if (addRecent) addRecentCurrent();
+  }
+  function addRecentCurrent() {
+    const h = toHex(color);
+    if (recent[0] === h) return;
+    recent = recent.filter(x => x !== h); recent.unshift(h); recent = recent.slice(0,15);
+    renderRecent();
+  }
+  function renderRecent() {
+    const el = $('recent'); el.innerHTML = '';
+    recent.forEach(h => { const d = document.createElement('div'); d.style.background = h; d.title = h;
+      d.onclick = () => setColor(hexToRgb(h)); el.appendChild(d); });
+  }
+  function hexToRgb(h) {
+    h = h.replace('#','');
+    if (h.length === 3) h = h.split('').map(c=>c+c).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return [0,2,4].map(i => parseInt(h.substr(i,2),16));
+  }
+  $('picker').addEventListener('input', e => setColor(hexToRgb(e.target.value)));
+  $('picker').addEventListener('change', e => setColor(hexToRgb(e.target.value), true));
+  ['r','g','b'].forEach(k => $(k).addEventListener('input', () => {
+    setColor([+$('r').value||0, +$('g').value||0, +$('b').value||0]);
+  }));
+  $('hex').addEventListener('input', e => { let v = e.target.value; if (v[0] !== '#') v = '#'+v;
+    const c = hexToRgb(v); if (c) setColor(c); });
+
+  const pal = ['#000000','#ffffff','#7f7f7f','#c3c3c3','#880015','#ed1c24','#ff7f27','#ffc90e','#fff200','#b5e61d',
+               '#22b14c','#00a2e8','#3f48cc','#a349a4','#b97a57','#ffaec9','#99d9ea','#7092be','#c8bfe7','#efe4b0'];
+  pal.forEach(h => { const d = document.createElement('div'); d.style.background = h; d.title = h;
+    d.onclick = () => setColor(hexToRgb(h), true); $('palette').appendChild(d); });
+
+  // ---------- Tools ----------
+  function setTool(t) {
+    tool = t;
+    document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
+    document.querySelectorAll('[data-shape]').forEach(b => b.classList.toggle('active', t === 'shape' && b.dataset.shape === curShape));
+    if (t !== 'line2' && t !== 'ray') lineStart = null;
+    if (t !== 'stamp') stampClip = null;
+    if (t !== 'select') { commitSel(); sel = null; selMode = null; }
+    if (t !== 'shape' && t !== 'text' && t !== 'line2' && t !== 'stamp' && t !== 'select' && t !== 'ray' && t !== 'arc' && t !== 'tri') clearGhost(); else updateGhost();
+  }
+  document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+
+  // ---------- Brush size UI ----------
+  const sizeVal = () => sizeOverride !== null ? sizeOverride : Math.max(1, Math.min(30, +$('size').value || 0));
+  $('sizeR').oninput = () => { $('size').value = $('sizeR').value; shapeCache = null; };
+  $('size').oninput = () => { let v = Math.max(0, Math.min(30, +$('size').value||0)); $('sizeR').value = v; shapeCache = null; };
+
+  // ---------- Brush painting ----------
+  let tc = ctx;
+  function plot(x, y, erase) {
+    const s = sizeVal();
+    const off = Math.floor((s-1)/2);
+    const x0 = x - off, y0 = y - off;
+    const round = $('bshape').value === 'round' && s > 2;
+    tc.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+    const put = (a,b,w,h) => erase ? tc.clearRect(a,b,w,h) : tc.fillRect(a,b,w,h);
+    if (!round) { put(x0,y0,s,s); return; }
+    const c = (s-1)/2, r = s/2;
+    for (let j=0;j<s;j++) {
+      const dy = j-c;
+      const half = Math.sqrt(Math.max(0, r*r - dy*dy));
+      const a = Math.ceil(c-half-1e-9), b = Math.floor(c+half+1e-9);
+      if (b >= a) put(x0+a, y0+j, b-a+1, 1);
+    }
+  }
+  function line(x0,y0,x1,y1,erase) {
+    const dx = Math.abs(x1-x0), dy = Math.abs(y1-y0);
+    const sx = x0<x1?1:-1, sy = y0<y1?1:-1;
+    let err = dx-dy;
+    while (true) {
+      plot(x0,y0,erase);
+      if (x0===x1 && y0===y1) break;
+      const e2 = 2*err;
+      if (e2 > -dy) { err -= dy; x0 += sx; }
+      if (e2 < dx) { err += dx; y0 += sy; }
+    }
+  }
+
+  // Spray
+  function sprayAt(x, y) {
+    const s = Math.max(3, sizeVal());
+    const dens = Math.max(1, Math.min(100, +$('density').value || 30)) / 100;
+    const c = (s-1)/2, r = s/2;
+    const off = Math.floor((s-1)/2);
+    ctx.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+    for (let j=0;j<s;j++) for (let i=0;i<s;i++) {
+      const dx = i-c, dy = j-c;
+      if (dx*dx+dy*dy <= r*r && Math.random() < dens) ctx.fillRect(x-off+i, y-off+j, 1, 1);
+    }
+  }
+  function sprayLine(x0,y0,x1,y1) {
+    const s = Math.max(3, sizeVal());
+    const step = Math.max(1, Math.floor(s/4));
+    const dist = Math.max(Math.abs(x1-x0), Math.abs(y1-y0));
+    const n = Math.max(1, Math.ceil(dist/step));
+    for (let k=1;k<=n;k++) sprayAt(Math.round(x0+(x1-x0)*k/n), Math.round(y0+(y1-y0)*k/n));
+  }
+
+  // Blend (rozmazání / smíchání barev)
+  function blendAt(x, y) {
+    const smooth = $('canvasMode').value === 'classic';
+    const s = Math.max(3, sizeVal()), r = s/2, c = (s-1)/2, off = Math.floor((s-1)/2), K = 2;
+    const bx0 = x-off-K, by0 = y-off-K;
+    const cx0 = Math.max(0,bx0), cy0 = Math.max(0,by0);
+    const cx1 = Math.min(W,bx0+s+2*K), cy1 = Math.min(H,by0+s+2*K);
+    const w = cx1-cx0, h = cy1-cy0;
+    if (w<=0 || h<=0) return;
+    const img = ctx.getImageData(cx0,cy0,w,h), src = img.data, out = new Uint8ClampedArray(src);
+    const str = Math.max(1, Math.min(100, +$('strength').value || 50)) / 100;
+    for (let j=0;j<s;j++) for (let i=0;i<s;i++) {
+      const dx = i-c, dy = j-c, d = Math.sqrt(dx*dx+dy*dy);
+      if (d > r) continue;
+      const px = x-off+i-cx0, py = y-off+j-cy0;
+      if (px<0 || py<0 || px>=w || py>=h) continue;
+      let sr=0, sg=0, sb=0, sa=0, n=0;
+      for (let ky=-K;ky<=K;ky++) for (let kx=-K;kx<=K;kx++) {
+        const qx = px+kx, qy = py+ky;
+        if (qx<0 || qy<0 || qx>=w || qy>=h) continue;
+        const q = (qy*w+qx)*4, a = src[q+3];
+        sr += src[q]*a; sg += src[q+1]*a; sb += src[q+2]*a; sa += a; n++;
+      }
+      if (!n || sa === 0) continue;
+      const nr = sr/sa, ng = sg/sa, nb = sb/sa, avgA = sa/n;
+      const p = (py*w+px)*4, oa = src[p+3];
+      const wgt = smooth ? str * (0.3 + 0.7*(1 - d/r)) : str;
+      const cw = oa === 0 ? 1 : wgt;
+      out[p]   = src[p]   + (nr - src[p])   * cw;
+      out[p+1] = src[p+1] + (ng - src[p+1]) * cw;
+      out[p+2] = src[p+2] + (nb - src[p+2]) * cw;
+      let na = oa + (avgA - oa) * wgt;
+      if (!smooth) na = na < 128 ? 0 : 255;
+      out[p+3] = na;
+    }
+    ctx.putImageData(new ImageData(out,w,h), cx0, cy0);
+  }
+  function blendLine(x0,y0,x1,y1) {
+    const s = Math.max(3, sizeVal());
+    const step = Math.max(1, Math.floor(s/5));
+    const dist = Math.max(Math.abs(x1-x0), Math.abs(y1-y0));
+    const n = Math.max(1, Math.ceil(dist/step));
+    for (let k=1;k<=n;k++) blendAt(Math.round(x0+(x1-x0)*k/n), Math.round(y0+(y1-y0)*k/n));
+  }
+
+  // Flood fill (oblast)
+  function floodFill(sx, sy) {
+    const img = ctx.getImageData(0,0,W,H), d = img.data;
+    const idx = (x,y) => (y*W+x)*4;
+    const i0 = idx(sx,sy);
+    const target = [d[i0],d[i0+1],d[i0+2],d[i0+3]];
+    const repl = [color[0],color[1],color[2],255];
+    if (target.every((v,i)=>v===repl[i])) return;
+    const match = i => d[i]===target[0]&&d[i+1]===target[1]&&d[i+2]===target[2]&&d[i+3]===target[3];
+    const stack = [sx,sy];
+    while (stack.length) {
+      const y = stack.pop(), x = stack.pop();
+      let lx = x;
+      while (lx>=0 && match(idx(lx,y))) lx--;
+      lx++;
+      let up=false, down=false;
+      for (let cx=lx; cx<W && match(idx(cx,y)); cx++) {
+        const i = idx(cx,y);
+        d[i]=repl[0]; d[i+1]=repl[1]; d[i+2]=repl[2]; d[i+3]=255;
+        if (y>0) { const m = match(idx(cx,y-1)); if (m && !up) { stack.push(cx,y-1); up=true; } else if (!m) up=false; }
+        if (y<H-1) { const m = match(idx(cx,y+1)); if (m && !down) { stack.push(cx,y+1); down=true; } else if (!m) down=false; }
+      }
+    }
+    ctx.putImageData(img,0,0);
+  }
+  function pickColor(x,y) {
+    const p = ctx.getImageData(x,y,1,1).data;
+    if (p[3] === 0) return;
+    setColor([p[0],p[1],p[2]], true);
+    setTool('pen');
+  }
+  $('fillAll').onclick = () => {
+    commitSel(); updateGhost();
+    snapshot();
+    ctx.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+    ctx.fillRect(0,0,W,H);
+    addRecentCurrent();
+  };
+
+  // ---------- Geometrie ----------
+  const SHAPES = {
+    rect:     { labels:['Šířka A','Výška B'], def:[20,12] },
+    square:   { labels:['Strana A'],          def:[16] },
+    circle:   { labels:['Poloměr R'],         def:[10] },
+    ellipse:  { labels:['Šířka A','Výška B'], def:[24,14] },
+    line:     { labels:['Délka L','Úhel °'],  def:[30,0] },
+    triangle: { labels:['Základna A','Výška B'], def:[20,16] },
+    star:     { labels:['Poloměr R','Počet cípů'], def:[12,5] },
+    diamond:  { labels:['Šířka A','Výška B'], def:[16,24] },
+    hexagon:  { labels:['Poloměr R'],         def:[10] },
+    polygon:  { labels:['Poloměr R','Počet stran'], def:[10,5] },
+    heart:    { labels:['Velikost A'],        def:[20] },
+    moon:     { labels:['Poloměr R','Tloušťka T'], def:[14,6] },
+  };
+  function selectShape(name) {
+    curShape = name;
+    const sh = SHAPES[name];
+    $('l1').textContent = sh.labels[0]; $('p1').value = sh.def[0];
+    if (sh.labels[1]) { $('l2').textContent = sh.labels[1]; $('p2').value = sh.def[1]; $('rowP2').style.display = ''; }
+    else $('rowP2').style.display = 'none';
+    $('p2').min = (name === 'line') ? -360 : 0;
+    const isLine = name === 'line';
+    $('filled').parentElement.style.display = isLine ? 'none' : '';
+    updateOutlineRow();
+    shapeCache = null;
+    setTool('shape');
+  }
+  function updateOutlineRow() {
+    $('rowOutline').style.display = (curShape !== 'line' && !$('filled').checked) ? '' : 'none';
+  }
+  document.querySelectorAll('[data-shape]').forEach(b => b.onclick = () => selectShape(b.dataset.shape));
+  ['p1','p2','outline'].forEach(id => $(id).addEventListener('input', () => { shapeCache = null; updateGhost(); }));
+  $('filled').onchange = () => { updateOutlineRow(); shapeCache = null; updateGhost(); };
+
+  const MAXB = 2048;
+  function makeMask(w, h, test) {
+    w = Math.max(1, Math.min(MAXB, Math.round(w))); h = Math.max(1, Math.min(MAXB, Math.round(h)));
+    const data = new Uint8Array(w*h);
+    const mx = (w-1)/2, my = (h-1)/2;
+    let any = false;
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) if (test(x-mx, y-my, x, y)) { data[y*w+x]=1; any = true; }
+    const cx = Math.floor(w/2), cy = Math.floor(h/2);
+    if (!any) data[cy*w+cx] = 1;
+    return { w, h, data, cx, cy };
+  }
+  function pointInPoly(px, py, pts) {
+    let inside = false;
+    for (let i=0, j=pts.length-1; i<pts.length; j=i++) {
+      const [xi,yi] = pts[i], [xj,yj] = pts[j];
+      if (((yi>py) !== (yj>py)) && (px < (xj-xi)*(py-yi)/(yj-yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function regularPoly(R, n) {
+    const pts = [];
+    for (let i=0;i<n;i++) { const a = -Math.PI/2 + 2*Math.PI*i/n; pts.push([R*Math.cos(a), R*Math.sin(a)]); }
+    return pts;
+  }
+  function starPoly(R, n) {
+    const r = R * 0.4, pts = [];
+    for (let i=0;i<n*2;i++) { const a = -Math.PI/2 + Math.PI*i/n, rr = (i%2===0) ? R : r; pts.push([rr*Math.cos(a), rr*Math.sin(a)]); }
+    return pts;
+  }
+  function erode(m) {
+    const { w, h, data } = m, out = new Uint8Array(w*h);
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+      const i = y*w+x;
+      if (!data[i]) continue;
+      if (x>0 && x<w-1 && y>0 && y<h-1 && data[i-1] && data[i+1] && data[i-w] && data[i+w]) out[i]=1;
+    }
+    return out;
+  }
+  function buildMask() {
+    const p1 = Math.max(1, Math.min(1024, Math.round(+$('p1').value) || 1));
+    const p2raw = Math.round(+$('p2').value) || 0;
+    const p2 = Math.max(1, Math.min(1024, p2raw));
+    let m;
+    switch (curShape) {
+      case 'rect': m = makeMask(p1, p2, () => true); break;
+      case 'square': m = makeMask(p1, p1, () => true); break;
+      case 'circle': { const R = p1; m = makeMask(2*R+1, 2*R+1, (x,y) => x*x+y*y <= R*R+0.5); break; }
+      case 'ellipse': m = makeMask(p1, p2, (x,y) => (x/(p1/2))**2 + (y/(p2/2))**2 <= 1); break;
+      case 'diamond': m = makeMask(p1, p2, (x,y) => Math.abs(x)/(p1/2) + Math.abs(y)/(p2/2) <= 1); break;
+      case 'triangle': m = makeMask(p1, p2, (x,y,ix,iy) => Math.abs(x) <= Math.max(0.5, (iy+0.5)/p2 * p1/2)); break;
+      case 'star': { const R = p1, n = Math.max(3, Math.min(50, p2raw||5)); const pts = starPoly(R+0.5, n);
+        m = makeMask(2*R+1, 2*R+1, (x,y) => pointInPoly(x,y,pts)); break; }
+      case 'hexagon': { const R = p1; const pts = regularPoly(R+0.5, 6);
+        m = makeMask(2*R+1, 2*R+1, (x,y) => pointInPoly(x,y,pts)); break; }
+      case 'polygon': { const R = p1, n = Math.max(3, Math.min(60, p2raw||5)); const pts = regularPoly(R+0.5, n);
+        m = makeMask(2*R+1, 2*R+1, (x,y) => pointInPoly(x,y,pts)); break; }
+      case 'heart': m = makeMask(p1, p1, (x,y) => {
+        const u = x/(p1/2)*1.25, v = -y/(p1/2)*1.2 + 0.1;
+        const a = u*u + v*v - 1; return a*a*a - u*u*v*v*v <= 0; }); break;
+      case 'moon': { const R = p1, T = Math.max(1, Math.min(2*R, p2));
+        m = makeMask(2*R+1, 2*R+1, (x,y) => x*x+y*y <= R*R+0.5 && (x-T)*(x-T)+y*y > R*R+0.5); break; }
+      case 'line': {
+        const L = p1, ang = (+$('p2').value||0) * Math.PI/180;
+        const hx = Math.round(L*Math.cos(ang)/2), hy = Math.round(-L*Math.sin(ang)/2);
+        const t = sizeVal(), pad = Math.ceil(t/2) + 1;
+        const hw = Math.min(MAXB/2-1, Math.abs(hx)+pad), hh = Math.min(MAXB/2-1, Math.abs(hy)+pad);
+        const w = 2*hw+1, h = 2*hh+1;
+        const data = new Uint8Array(w*h);
+        const stamp = (x,y) => {
+          const off = Math.floor((t-1)/2);
+          for (let j=0;j<t;j++) for (let i=0;i<t;i++) {
+            if ($('bshape').value==='round' && t>2) { const c=(t-1)/2; if ((i-c)**2+(j-c)**2 > (t/2)**2) continue; }
+            const xx = x-off+i, yy = y-off+j;
+            if (xx>=0 && xx<w && yy>=0 && yy<h) data[yy*w+xx] = 1;
+          }
+        };
+        let x0=hw-hx, y0=hh-hy, x1=hw+hx, y1=hh+hy;
+        const dx=Math.abs(x1-x0), dy=Math.abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1;
+        let err=dx-dy;
+        while (true) { stamp(x0,y0); if (x0===x1&&y0===y1) break; const e2=2*err; if (e2>-dy){err-=dy;x0+=sx;} if (e2<dx){err+=dx;y0+=sy;} }
+        return { w, h, data, cx: hw, cy: hh };
+      }
+    }
+    if (!$('filled').checked) {
+      const t = Math.max(1, Math.min(50, Math.round(+$('outline').value) || 1));
+      let cur = { ...m, data: m.data };
+      let er = m.data;
+      for (let k=0;k<t;k++) er = erode({ w:m.w, h:m.h, data:er });
+      const out = new Uint8Array(m.w*m.h);
+      for (let i=0;i<out.length;i++) out[i] = (m.data[i] && !er[i]) ? 1 : 0;
+      m = { ...m, data: out };
+    }
+    return m;
+  }
+  function getShape() {
+    if (shapeCache) return shapeCache;
+    const m = buildMask();
+    const c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
+    const cc = c.getContext('2d');
+    const id = cc.createImageData(m.w, m.h), d = id.data;
+    for (let i=0;i<m.data.length;i++) if (m.data[i]) { d[i*4]=color[0]; d[i*4+1]=color[1]; d[i*4+2]=color[2]; d[i*4+3]=255; }
+    cc.putImageData(id,0,0);
+    shapeCache = { canvas:c, cx:m.cx, cy:m.cy };
+    return shapeCache;
+  }
+  // Text
+  function getText() {
+    if (textCache) return textCache;
+    const txt = $('textInput').value || ' ';
+    const size = Math.max(4, Math.min(300, Math.round(+$('tSize').value) || 16));
+    const font = `${$('tItalic').checked?'italic ':''}${$('tBold').checked?'bold ':''}${size}px ${$('tFont').value}`;
+    const lines = txt.split('\n'), lh = Math.round(size*1.2);
+    const m = document.createElement('canvas').getContext('2d'); m.font = font;
+    const w = Math.max(1, Math.min(MAXB, Math.ceil(Math.max(...lines.map(l => m.measureText(l).width))) + 2));
+    const h = Math.max(1, Math.min(MAXB, lh*lines.length + 2));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const cc = c.getContext('2d', {willReadFrequently:true});
+    cc.font = font; cc.textBaseline = 'top'; cc.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+    lines.forEach((l,i) => cc.fillText(l, 1, 1 + i*lh));
+    if ($('canvasMode').value === 'pixel') {
+      const id = cc.getImageData(0,0,w,h), d = id.data;
+      for (let i=3;i<d.length;i+=4) d[i] = d[i] < 128 ? 0 : 255;
+      cc.putImageData(id,0,0);
+    }
+    textCache = { canvas:c, cx:0, cy:0 };
+    return textCache;
+  }
+  const isStampTool = t => t === 'shape' || t === 'text' || t === 'arc' || t === 'tri';
+  const curStamp = () => tool === 'text' ? getText() : tool === 'arc' ? getArc() : tool === 'tri' ? getTri() : getShape();
+  ['textInput','tSize','tFont','tBold','tItalic'].forEach(id => $(id).addEventListener('input', () => { textCache = null; updateGhost(); }));
+  $('tBold').onchange = $('tItalic').onchange = $('tFont').onchange = () => { textCache = null; updateGhost(); };
+
+  // Kopie čtverce (razítko)
+  const stampSz = () => Math.max(1, Math.min(200, Math.round(+$('stampSize').value) || 16));
+  function captureStamp(x, y) {
+    const s = stampSz(), cx = Math.floor(s/2);
+    const c = document.createElement('canvas'); c.width = s; c.height = s;
+    c.getContext('2d').drawImage(draw, -(x-cx), -(y-cx));
+    stampClip = { canvas:c, cx, cy:cx };
+    updateGhost();
+  }
+  function stampAt(x, y, fx, fy) { drawFlip(ctx, stampClip.canvas, x, y, stampClip.cx, stampClip.cy, fx, fy); }
+  function stampLine(x0,y0,x1,y1,fx,fy) {
+    const n = Math.max(Math.abs(x1-x0), Math.abs(y1-y0), 1);
+    for (let k=1;k<=n;k++) stampAt(Math.round(x0+(x1-x0)*k/n), Math.round(y0+(y1-y0)*k/n), fx, fy);
+  }
+  $('stampReset').onclick = () => { stampClip = null; setTool('stamp'); };
+  $('stampSize').addEventListener('input', () => { if (tool === 'stamp' && !stampClip) updateGhost(); });
+
+  function stampShape(x, y) {
+    const s = curStamp();
+    if (!s) return;
+    if (tool === 'text') ctx.drawImage(s.canvas, x - s.cx, y - s.cy);
+    else mirrorEach([[x,y]], (p,fx,fy) => drawFlip(ctx, s.canvas, p[0][0], p[0][1], s.cx, s.cy, fx, fy));
+    addRecentCurrent();
+  }
+  function clearGhost() { ghctx.clearRect(0,0,ghost.width,ghost.height); }
+  function updateGhost() {
+    clearGhost();
+    if (tool === 'select') { drawSelGhost(); return; }
+    if (tool === 'stamp') {
+      if (!lastCell) return;
+      if (stampClip) {
+        ghctx.globalAlpha = 0.6;
+        mirrorEach([lastCell], (p,fx,fy) => drawFlip(ghctx, stampClip.canvas, p[0][0], p[0][1], stampClip.cx, stampClip.cy, fx, fy));
+        ghctx.globalAlpha = 1;
+      } else {
+        const s = stampSz(), x0 = lastCell[0]-Math.floor(s/2), y0 = lastCell[1]-Math.floor(s/2);
+        ghctx.fillStyle = 'rgba(74,123,255,.9)';
+        ghctx.fillRect(x0,y0,s,1); ghctx.fillRect(x0,y0+s-1,s,1);
+        ghctx.fillRect(x0,y0,1,s); ghctx.fillRect(x0+s-1,y0,1,s);
+      }
+      return;
+    }
+    if (tool === 'ray') {
+      if (!lastCell) return;
+      tc = ghctx; ghctx.globalAlpha = 0.6;
+      try {
+        if ($('gRayDir').value === 'angle') rayDraw(lastCell, null);
+        else if (lineStart) rayDraw(lineStart, lastCell);
+      } finally { ghctx.globalAlpha = 1; tc = ctx; sizeOverride = null; }
+      return;
+    }
+    if (tool === 'line2') {
+      if (lineStart && lastCell) {
+        tc = ghctx; ghctx.globalAlpha = 0.6;
+        mDo('pen', [lineStart, lastCell]);
+        ghctx.globalAlpha = 1; tc = ctx;
+      }
+      return;
+    }
+    if (!isStampTool(tool) || !lastCell) return;
+    const s = curStamp();
+    if (!s) return;
+    ghctx.globalAlpha = 0.6;
+    if (tool === 'text') ghctx.drawImage(s.canvas, lastCell[0]-s.cx, lastCell[1]-s.cy);
+    else mirrorEach([lastCell], (p,fx,fy) => drawFlip(ghctx, s.canvas, p[0][0], p[0][1], s.cx, s.cy, fx, fy));
+    ghctx.globalAlpha = 1;
+  }
+
+  // ---------- Geometrie ----------
+  const RAD = Math.PI / 180;
+  const gThickVal = () => Math.max(1, Math.min(50, Math.round(+$('gThick').value) || 1));
+  const gnum = id => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : 0; };
+  function maskToStamp(m) {
+    const c = document.createElement('canvas'); c.width = m.w; c.height = m.h;
+    const cc = c.getContext('2d');
+    const id = cc.createImageData(m.w, m.h), d = id.data;
+    for (let i=0;i<m.data.length;i++) if (m.data[i]) { d[i*4]=color[0]; d[i*4+1]=color[1]; d[i*4+2]=color[2]; d[i*4+3]=255; }
+    cc.putImageData(id,0,0);
+    return { canvas:c, cx:m.cx, cy:m.cy };
+  }
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx-ax, dy = by-ay, l2 = dx*dx + dy*dy;
+    let t = l2 ? ((px-ax)*dx + (py-ay)*dy) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - (ax + t*dx), py - (ay + t*dy));
+  }
+
+  // Kružítko (oblouk / úseč / výseč)
+  function getArc() {
+    if (arcCache) return arcCache;
+    const R = Math.max(1, Math.min(1000, Math.round(gnum('gR')) || 1));
+    const a1 = gnum('gA1'), a2 = gnum('gA2'), mode = $('gArcMode').value, t = gThickVal();
+    let span = (((a2 - a1) % 360) + 360) % 360; if (span === 0) span = 360;
+    const tol = Math.min(30, (0.7 / R) / RAD);
+    const mid = (a1 + span/2) * RAD, ux = Math.cos(mid), uy = -Math.sin(mid);
+    const segMin = R * Math.cos(span * RAD / 2) - 0.5;
+    const thr = Math.max(0.5, t/2), pad = Math.ceil(t/2) + 1;
+    const size = Math.min(MAXB - 1, 2*(R + pad) + 1);
+    const m = makeMask(size, size, (x, y) => {
+      const d = Math.hypot(x, y);
+      const th = Math.atan2(-y, x) / RAD;
+      const rel = (((th - a1) % 360) + 360) % 360;
+      const inAng = span >= 360 || rel <= span + tol || rel >= 360 - tol;
+      if (mode === 'arc') return inAng && Math.abs(d - R) <= thr;
+      if (mode === 'sector') return d <= R + 0.5 && (inAng || d < 1);
+      return d <= R + 0.5 && (x*ux + y*uy >= segMin);
+    });
+    arcCache = maskToStamp(m);
+    return arcCache;
+  }
+
+  // Trojúhelník (SSS / SAS / ASA)
+  function triSolve() {
+    const mode = $('gTriMode').value;
+    let a, b, c;
+    if (mode === 'sss') {
+      a = gnum('gTa'); b = gnum('gTb'); c = gnum('gTc');
+      if (!(a > 0 && b > 0 && c > 0)) return { error: 'Strany musí být větší než 0.' };
+      if (a + b <= c || a + c <= b || b + c <= a) return { error: 'Takový trojúhelník neexistuje (součet dvou stran musí být větší než třetí).' };
+    } else if (mode === 'sas') {
+      a = gnum('gTa'); b = gnum('gTb'); const ga = gnum('gTga');
+      if (!(a > 0 && b > 0)) return { error: 'Strany musí být větší než 0.' };
+      if (!(ga > 0 && ga < 180)) return { error: 'Úhel γ musí být mezi 0° a 180°.' };
+      c = Math.sqrt(a*a + b*b - 2*a*b*Math.cos(ga*RAD));
+    } else {
+      c = gnum('gTc'); const al = gnum('gTal'), be = gnum('gTbe');
+      if (!(c > 0)) return { error: 'Strana c musí být větší než 0.' };
+      if (!(al > 0 && be > 0 && al + be < 180)) return { error: 'Úhly α a β musí být větší než 0° a dohromady menší než 180°.' };
+      const ga = 180 - al - be;
+      a = c * Math.sin(al*RAD) / Math.sin(ga*RAD);
+      b = c * Math.sin(be*RAD) / Math.sin(ga*RAD);
+    }
+    if (Math.max(a,b,c) > 1000) return { error: 'Trojúhelník je příliš velký (strany max. 1000 px).' };
+    const x = (b*b + c*c - a*a) / (2*c), y = Math.sqrt(Math.max(0, b*b - x*x));
+    const cl = v => Math.max(-1, Math.min(1, v));
+    const al2 = Math.acos(cl((b*b + c*c - a*a) / (2*b*c))) / RAD;
+    const be2 = Math.acos(cl((a*a + c*c - b*b) / (2*a*c))) / RAD;
+    const ga2 = 180 - al2 - be2;
+    // vrcholy v matematických souřadnicích (y nahoru), pak otočení a převrácení do plátna
+    const P = [[0,0],[c,0],[x,y]];
+    const G = [(P[0][0]+P[1][0]+P[2][0])/3, (P[0][1]+P[1][1]+P[2][1])/3];
+    const f = gnum('gTRot') * RAD, cf = Math.cos(f), sf = Math.sin(f);
+    const pts = P.map(([px,py]) => {
+      const rx = G[0] + (px-G[0])*cf - (py-G[1])*sf, ry = G[1] + (px-G[0])*sf + (py-G[1])*cf;
+      return [rx, -ry];
+    });
+    return { pts, a, b, c, al: al2, be: be2, ga: ga2 };
+  }
+  function getTri() {
+    if (triCache === null) {
+      const r = triSolve();
+      if (r.error) triCache = { bad: true };
+      else {
+        const t = gThickVal(), filled = $('gFilled').checked, pad = Math.ceil(t/2) + 1, pts = r.pts;
+        const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+        const ox = Math.floor(Math.min(...xs)) - pad, oy = Math.floor(Math.min(...ys)) - pad;
+        const w = Math.ceil(Math.max(...xs)) + pad - ox + 1, h = Math.ceil(Math.max(...ys)) + pad - oy + 1;
+        if (w > MAXB || h > MAXB) triCache = { bad: true };
+        else {
+          const thr = Math.max(0.5, t/2);
+          const [A,B,C] = pts;
+          const m = makeMask(w, h, (rx, ry, ix, iy) => {
+            const px = ox + ix, py = oy + iy;
+            const d = Math.min(segDist(px,py,A[0],A[1],B[0],B[1]), segDist(px,py,B[0],B[1],C[0],C[1]), segDist(px,py,C[0],C[1],A[0],A[1]));
+            if (!filled) return d <= thr;
+            return d <= 0.5 || pointInPoly(px, py, pts);
+          });
+          const an = $('gTAnchor').value;
+          const anc = an === 'c' ? [(A[0]+B[0]+C[0])/3, (A[1]+B[1]+C[1])/3] : pts[+an];
+          m.cx = Math.max(0, Math.min(m.w-1, Math.round(anc[0] - ox)));
+          m.cy = Math.max(0, Math.min(m.h-1, Math.round(anc[1] - oy)));
+          triCache = maskToStamp(m);
+        }
+      }
+    }
+    return triCache.bad ? null : triCache;
+  }
+  function updateGeoUI() {
+    const mode = $('gTriMode').value;
+    const show = { Ta:'sss sas', Tb:'sss sas', Tc:'sss asa', Tal:'asa', Tbe:'asa', Tga:'sas' };
+    for (const k in show) $('row'+k).style.display = show[k].split(' ').includes(mode) ? '' : 'none';
+    $('gRayAngRow').style.display = $('gRayDir').value === 'angle' ? '' : 'none';
+    const r = triSolve(), info = $('gTriInfo');
+    if (r.error) { info.style.color = '#ff7f7f'; info.textContent = r.error; }
+    else {
+      info.style.color = '';
+      const f = v => (Math.round(v*10)/10).toString();
+      info.textContent = `a=${f(r.a)}  b=${f(r.b)}  c=${f(r.c)}  α=${f(r.al)}°  β=${f(r.be)}°  γ=${f(r.ga)}°`;
+    }
+  }
+  function geoChanged() { arcCache = null; triCache = null; updateGeoUI(); updateGhost(); }
+  ['gR','gA1','gA2','gArcMode','gRayKind','gRayDir','gRayAng','gTriMode','gTa','gTb','gTc','gTal','gTbe','gTga','gTRot','gTAnchor','gFilled','gThick']
+    .forEach(id => { $(id).addEventListener('input', geoChanged); $(id).addEventListener('change', geoChanged); });
+
+  // Přímka / polopřímka
+  function rayDraw(A, B) {
+    let dx, dy;
+    if ($('gRayDir').value === 'angle') { const th = gnum('gRayAng') * RAD; dx = Math.cos(th); dy = -Math.sin(th); }
+    else {
+      dx = B[0] - A[0]; dy = B[1] - A[1];
+      const l = Math.hypot(dx, dy); if (!l) return false;
+      dx /= l; dy /= l;
+    }
+    const L = W + H + 10, kind = $('gRayKind').value;
+    sizeOverride = gThickVal();
+    try {
+      mDo('pen', [A, [Math.round(A[0] + dx*L), Math.round(A[1] + dy*L)]]);
+      if (kind === 'line') mDo('pen', [A, [Math.round(A[0] - dx*L), Math.round(A[1] - dy*L)]]);
+    } finally { sizeOverride = null; }
+    return true;
+  }
+
+  // ---------- Zrcadlení ----------
+  function mirrorEach(pts, fn) {
+    const m = $('mirror').value, combos = [[0,0]];
+    if (m === 'h' || m === 'both') combos.push([1,0]);
+    if (m === 'v' || m === 'both') combos.push([0,1]);
+    if (m === 'both') combos.push([1,1]);
+    combos.forEach(([fx,fy]) => fn(pts.map(([x,y]) => [fx ? W-1-x : x, fy ? H-1-y : y]), fx, fy));
+  }
+  function drawFlip(c, img, mx, my, cx, cy, fx, fy) {
+    c.save();
+    c.translate(fx ? mx+cx+1 : mx-cx, fy ? my+cy+1 : my-cy);
+    c.scale(fx ? -1 : 1, fy ? -1 : 1);
+    c.drawImage(img, 0, 0);
+    c.restore();
+  }
+  function mDo(kind, pts) {
+    mirrorEach(pts, (p, fx, fy) => {
+      const sEff = (kind === 'spray' || kind === 'blend') ? Math.max(3, sizeVal()) : sizeVal();
+      const sh = (sEff % 2 === 0 && kind !== 'stamp') ? -1 : 0;
+      const q = p.map(([x,y]) => [x + (fx ? sh : 0), y + (fy ? sh : 0)]);
+      const seg = q.length > 1;
+      const [a,b] = q[0], [c,d] = seg ? q[1] : [0,0];
+      if (kind === 'pen' || kind === 'eraser') { if (seg) line(a,b,c,d, kind==='eraser'); else plot(a,b, kind==='eraser'); }
+      else if (kind === 'spray') { if (seg) sprayLine(a,b,c,d); else sprayAt(a,b); }
+      else if (kind === 'blend') { if (seg) blendLine(a,b,c,d); else blendAt(a,b); }
+      else if (kind === 'stamp') { if (seg) stampLine(a,b,c,d,fx,fy); else stampAt(a,b,fx,fy); }
+    });
+  }
+  function updateGuide() {
+    const m = $('mirror').value;
+    $('gv').style.display = (m === 'h' || m === 'both') ? 'block' : 'none';
+    $('gh').style.display = (m === 'v' || m === 'both') ? 'block' : 'none';
+    updateGhost();
+  }
+  $('mirror').onchange = updateGuide;
+
+  // ---------- Výběr ----------
+  const inSel = (x,y) => sel && x >= sel.x && x < sel.x+sel.w && y >= sel.y && y < sel.y+sel.h;
+  function liftSel() {
+    if (!sel || sel.floating) return;
+    snapshot();
+    sel.pre = undoStack[undoStack.length-1]; sel.ox = sel.x; sel.oy = sel.y;
+    const c = document.createElement('canvas'); c.width = sel.w; c.height = sel.h;
+    c.getContext('2d').drawImage(draw, -sel.x, -sel.y);
+    ctx.clearRect(sel.x, sel.y, sel.w, sel.h);
+    sel.floating = c;
+  }
+  function commitSel() {
+    if (sel && sel.floating) { ctx.drawImage(sel.floating, sel.x, sel.y); sel.floating = null; sel.pre = null; }
+  }
+  function cancelSel() {
+    if (!sel || !sel.floating) return;
+    ctx.putImageData(sel.pre, 0, 0); undoStack.pop();
+    sel.floating = null; sel.pre = null; sel.x = sel.ox; sel.y = sel.oy;
+  }
+  function drawSelGhost() {
+    if (!sel) return;
+    if (sel.floating) ghctx.drawImage(sel.floating, sel.x, sel.y);
+    const x0 = sel.x, y0 = sel.y, w = sel.w, h = sel.h;
+    for (let i=0;i<w;i++) for (const y of [y0, y0+h-1]) { ghctx.fillStyle = ((i+y)&1) ? '#fff' : '#000'; ghctx.fillRect(x0+i, y, 1, 1); }
+    for (let j=0;j<h;j++) for (const x of [x0, x0+w-1]) { ghctx.fillStyle = ((j+x)&1) ? '#fff' : '#000'; ghctx.fillRect(x, y0+j, 1, 1); }
+  }
+  function selDown(e, x, y) {
+    draw.setPointerCapture(e.pointerId);
+    if (inSel(x,y)) selMode = { type:'move', dx:x-sel.x, dy:y-sel.y, moved:false };
+    else {
+      commitSel();
+      selMode = { type:'new', sx:x, sy:y, moved:false };
+      sel = { x, y, w:1, h:1, floating:null, pre:null };
+    }
+    updateGhost();
+  }
+  function selMove(x, y) {
+    if (!selMode) return;
+    if (selMode.type === 'new') {
+      sel.x = Math.min(selMode.sx, x); sel.y = Math.min(selMode.sy, y);
+      sel.w = Math.abs(x - selMode.sx) + 1; sel.h = Math.abs(y - selMode.sy) + 1;
+      selMode.moved = sel.w > 1 || sel.h > 1;
+    } else {
+      if (!selMode.moved) { liftSel(); selMode.moved = true; }
+      sel.x = x - selMode.dx; sel.y = y - selMode.dy;
+    }
+    updateGhost();
+  }
+  function selUp() {
+    if (selMode && selMode.type === 'new' && !selMode.moved) sel = null;
+    selMode = null; updateGhost();
+  }
+  function selTransform(kind) {
+    if (!sel) return;
+    liftSel();
+    const w = sel.w, h = sel.h, rot = (kind === 'rr' || kind === 'rl');
+    const nw = rot ? h : w, nh = rot ? w : h;
+    const n = document.createElement('canvas'); n.width = nw; n.height = nh;
+    const c = n.getContext('2d'); c.imageSmoothingEnabled = false;
+    if (kind === 'rr') { c.translate(nw,0); c.rotate(Math.PI/2); }
+    else if (kind === 'rl') { c.translate(0,nh); c.rotate(-Math.PI/2); }
+    else if (kind === 'fh') { c.translate(nw,0); c.scale(-1,1); }
+    else { c.translate(0,nh); c.scale(1,-1); }
+    c.drawImage(sel.floating, 0, 0);
+    const cx = sel.x + w/2, cy = sel.y + h/2;
+    sel.floating = n; sel.w = nw; sel.h = nh;
+    sel.x = Math.round(cx - nw/2); sel.y = Math.round(cy - nh/2);
+    updateGhost();
+  }
+  function selDelete() {
+    if (!sel) return;
+    if (sel.floating) { sel.floating = null; sel.pre = null; }
+    else { snapshot(); ctx.clearRect(sel.x, sel.y, sel.w, sel.h); }
+    sel = null; updateGhost();
+  }
+  const needTool = () => { if (tool !== 'select') setTool('select'); };
+  $('selAll').onclick = () => { needTool(); commitSel(); sel = { x:0, y:0, w:W, h:H, floating:null, pre:null }; updateGhost(); };
+  $('selRotR').onclick = () => selTransform('rr');
+  $('selRotL').onclick = () => selTransform('rl');
+  $('selFlipH').onclick = () => selTransform('fh');
+  $('selFlipV').onclick = () => selTransform('fv');
+  $('selDup').onclick = () => { if (!sel) return; liftSel(); ctx.drawImage(sel.floating, sel.x, sel.y); updateGhost(); };
+  $('selOk').onclick = () => { commitSel(); updateGhost(); };
+  $('selDel').onclick = selDelete;
+  $('selNone').onclick = () => { commitSel(); sel = null; updateGhost(); };
+
+  // ---------- Pointer ----------
+  function cellFromEvent(e) {
+    const r = draw.getBoundingClientRect();
+    const x = Math.floor((e.clientX - r.left) / r.width * W);
+    const y = Math.floor((e.clientY - r.top) / r.height * H);
+    return [Math.max(0,Math.min(W-1,x)), Math.max(0,Math.min(H-1,y))];
+  }
+  draw.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button === 2) { const [x,y]=cellFromEvent(e); pickColor(x,y); return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    const [x,y] = cellFromEvent(e);
+    lastCell = [x,y];
+    if (tool === 'pick') { pickColor(x,y); return; }
+    if (tool === 'line2') {
+      if (!lineStart) { lineStart = [x,y]; updateGhost(); return; }
+      snapshot();
+      mDo('pen', [lineStart, [x,y]]);
+      lineStart = null; clearGhost(); addRecentCurrent();
+      return;
+    }
+    if (tool === 'select') { selDown(e, x, y); return; }
+    if (tool === 'ray') {
+      if ($('gRayDir').value === 'angle') { snapshot(); rayDraw([x,y], null); addRecentCurrent(); return; }
+      if (!lineStart) { lineStart = [x,y]; updateGhost(); return; }
+      if (x === lineStart[0] && y === lineStart[1]) return;
+      snapshot(); rayDraw(lineStart, [x,y]);
+      lineStart = null; clearGhost(); addRecentCurrent();
+      return;
+    }
+    if (tool === 'stamp' && (e.altKey || !stampClip)) { captureStamp(x,y); return; }
+    snapshot();
+    if (tool === 'fill') { mirrorEach([[x,y]], p => floodFill(p[0][0], p[0][1])); addRecentCurrent(); return; }
+    if (isStampTool(tool)) { if (curStamp()) stampShape(x,y); else undoStack.pop(); updateGhost(); return; }
+    drawing = true; last = [x,y];
+    draw.setPointerCapture(e.pointerId);
+    mDo(tool, [[x,y]]);
+    if (tool !== 'eraser' && tool !== 'blend' && tool !== 'stamp') addRecentCurrent();
+  });
+  draw.addEventListener('pointermove', e => {
+    const [x,y] = cellFromEvent(e);
+    const rgba = ctx.getImageData(x,y,1,1).data;
+    $('pos').textContent = `x: ${x}, y: ${y}  •  rgba(${rgba[0]},${rgba[1]},${rgba[2]},${(rgba[3]/255).toFixed(2)})`;
+    if (tool === 'select') { selMove(x,y); return; }
+    if (tool === 'line2' || tool === 'ray') { lastCell = [x,y]; updateGhost(); return; }
+    if (isStampTool(tool)) {
+      if (!lastCell || lastCell[0]!==x || lastCell[1]!==y) { lastCell = [x,y]; updateGhost(); }
+      return;
+    }
+    if (tool === 'stamp') { lastCell = [x,y]; updateGhost(); }
+    if (!drawing) return;
+    mDo(tool, [[last[0],last[1]],[x,y]]);
+    last = [x,y];
+  });
+  draw.addEventListener('pointerleave', () => { if (isStampTool(tool) || tool==='line2' || tool==='stamp' || tool==='ray') { lastCell = null; clearGhost(); } });
+  const stop = () => { drawing = false; last = null; if (tool === 'select') selUp(); };
+  draw.addEventListener('pointerup', stop);
+  draw.addEventListener('pointercancel', stop);
+  draw.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---------- Buttons ----------
+  $('newBtn').onclick = () => {
+    const w = +$('w').value, h = +$('h').value;
+    if (!(w>0 && h>0)) { $('newInfo').textContent = 'Zadej platnou velikost (1–1024).'; $('newOk').style.display='none'; $('newDlg').showModal(); return; }
+    $('newInfo').textContent = `Vytvořit nové plátno ${Math.min(1024,w|0)} × ${Math.min(1024,h|0)} px? Aktuální kresba se smaže.`;
+    $('newOk').style.display = '';
+    $('newDlg').showModal();
+  };
+  $('newCancel').onclick = () => $('newDlg').close();
+  $('newOk').onclick = () => { $('newDlg').close(); newCanvas(+$('w').value, +$('h').value); };
+  $('undoBtn').onclick = undo;
+  $('redoBtn').onclick = redo;
+  $('clearBtn').onclick = () => { commitSel(); sel = null; updateGhost(); snapshot(); ctx.clearRect(0,0,W,H); };
+  $('zIn').onclick = () => { zoom = Math.min(64, zoom+ (zoom>=8?2:1)); applyZoom(); };
+  $('zOut').onclick = () => { zoom = Math.max(1, zoom- (zoom>8?2:1)); applyZoom(); };
+  $('zFit').onclick = fit;
+  $('gridChk').onchange = drawGrid;
+  $('canvasMode').onchange = () => { textCache = null; $('wrap').classList.toggle('smooth', $('canvasMode').value === 'classic'); drawGrid(); };
+  $('stage').addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = draw.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const step = zoom >= 16 ? 4 : zoom >= 8 ? 2 : 1;
+    const nz = Math.max(1, Math.min(64, zoom + (e.deltaY < 0 ? step : -step)));
+    if (nz === zoom) return;
+    zoom = nz; applyZoom();
+    const r2 = draw.getBoundingClientRect(), st = $('stage');
+    st.scrollLeft += r2.left + fx*r2.width - e.clientX;
+    st.scrollTop  += r2.top  + fy*r2.height - e.clientY;
+  }, {passive:false});
+
+  // Save
+  const saveInfo = () => {
+    const sc = Math.max(1, Math.min(64, parseInt($('saveScale').value)||1));
+    $('saveInfo').textContent = `Výsledek: ${W*sc} × ${H*sc} px`;
+  };
+  $('saveScale').oninput = saveInfo;
+  $('saveBtn').onclick = () => { commitSel(); updateGhost(); saveInfo(); $('saveDlg').showModal(); };
+  $('saveCancel').onclick = () => $('saveDlg').close();
+  $('saveOk').onclick = () => {
+    const name = $('saveName').value;
+    const sc = Math.max(1, Math.min(64, parseInt($('saveScale').value)||1));
+    $('saveDlg').close();
+    const out = document.createElement('canvas');
+    out.width = W*sc; out.height = H*sc;
+    const o = out.getContext('2d'); o.imageSmoothingEnabled = false;
+    o.drawImage(draw,0,0,W*sc,H*sc);
+    out.toBlob(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = (name.trim() || 'pixel-art').replace(/\.png$/i,'') + '.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    }, 'image/png');
+  };
+
+  // Import
+  let impImg = null;
+  $('importBtn').onclick = () => $('file').click();
+  $('file').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      impImg = img;
+      $('iw').value = W;
+      $('keepRatio').checked = true;
+      $('ih').value = Math.max(1, Math.round(W * img.height / img.width));
+      $('newCanvasChk').checked = true;
+      updatePreview();
+      $('impDlg').showModal();
+    };
+    img.onerror = () => alert('Obrázek se nepodařilo načíst.');
+    img.src = URL.createObjectURL(f);
+    e.target.value = '';
+  };
+  function renderImported(target, w, h, smooth) {
+    target.width = w; target.height = h;
+    const c = target.getContext('2d', {willReadFrequently:true});
+    c.clearRect(0,0,w,h);
+    c.imageSmoothingEnabled = smooth;
+    if (smooth) c.imageSmoothingQuality = 'high';
+    let src = impImg, sw = impImg.width, sh = impImg.height;
+    if (smooth) {
+      while (sw/2 > w && sh/2 > h) {
+        const t = document.createElement('canvas');
+        t.width = Math.ceil(sw/2); t.height = Math.ceil(sh/2);
+        const tc = t.getContext('2d'); tc.imageSmoothingQuality = 'high';
+        tc.drawImage(src,0,0,t.width,t.height);
+        src = t; sw = t.width; sh = t.height;
+      }
+    }
+    c.drawImage(src,0,0,w,h);
+    const id = c.getImageData(0,0,w,h), d = id.data;
+    for (let i=3;i<d.length;i+=4) d[i] = d[i] < 128 ? 0 : 255;
+    c.putImageData(id,0,0);
+  }
+  function updatePreview() {
+    const w = Math.max(1,Math.min(1024,+$('iw').value||1)), h = Math.max(1,Math.min(1024,+$('ih').value||1));
+    renderImported($('prev'), w, h, $('smooth').checked);
+    const p = $('prev'); const s = Math.max(1, Math.floor(Math.min(260/w, 200/h)));
+    p.style.width = w*s + 'px'; p.style.height = h*s + 'px';
+  }
+  $('iw').oninput = () => { if ($('keepRatio').checked && impImg) $('ih').value = Math.max(1, Math.round($('iw').value * impImg.height / impImg.width)); updatePreview(); };
+  $('ih').oninput = () => { if ($('keepRatio').checked && impImg) $('iw').value = Math.max(1, Math.round($('ih').value * impImg.width / impImg.height)); updatePreview(); };
+  $('smooth').onchange = updatePreview;
+  $('impCancel').onclick = () => $('impDlg').close();
+  $('impOk').onclick = () => {
+    const w = Math.max(1,Math.min(1024,+$('iw').value||1)), h = Math.max(1,Math.min(1024,+$('ih').value||1));
+    commitSel(); sel = null;
+    if ($('newCanvasChk').checked) newCanvas(w,h);
+    else snapshot();
+    const t = document.createElement('canvas');
+    renderImported(t, w, h, $('smooth').checked);
+    if (!$('newCanvasChk').checked) ctx.clearRect(0,0,W,H);
+    ctx.drawImage(t, 0, 0);
+    $('impDlg').close();
+  };
+
+  // Keyboard
+  window.addEventListener('keydown', e => {
+    if ((e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') || e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape' && lineStart) { lineStart = null; clearGhost(); return; }
+    if (tool === 'select' && sel && !e.ctrlKey && !e.metaKey) {
+      const mv = {arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,-1], arrowdown:[0,1]}[k];
+      if (mv) { e.preventDefault(); liftSel(); sel.x += mv[0]; sel.y += mv[1]; updateGhost(); return; }
+      if (k === 'delete' || k === 'backspace') { e.preventDefault(); selDelete(); return; }
+      if (k === 'enter') { e.preventDefault(); commitSel(); updateGhost(); return; }
+      if (k === 'escape') { if (sel.floating) cancelSel(); else sel = null; updateGhost(); return; }
+    }
+    if ((e.ctrlKey||e.metaKey) && k==='z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if ((e.ctrlKey||e.metaKey) && k==='y') { e.preventDefault(); redo(); }
+    else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (k==='b') setTool('pen');
+    else if (k==='e') setTool('eraser');
+    else if (k==='s') setTool('spray');
+    else if (k==='m') setTool('blend');
+    else if (k==='t') setTool('text');
+    else if (k==='l') setTool('line2');
+    else if (k==='c') setTool('stamp');
+    else if (k==='v') setTool('select');
+    else if (k==='k') setTool('arc');
+    else if (k==='p') setTool('ray');
+    else if (k==='g') setTool('fill');
+    else if (k==='i') setTool('pick');
+  });
+
+  // Záložky sekcí
+  let openSec = 'stetce';
+  function showSec(n) {
+    openSec = (openSec === n) ? null : n;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === openSec));
+    document.querySelectorAll('.sec').forEach(x => x.classList.toggle('show', x.dataset.sec === openSec));
+    $('panels').classList.toggle('open', !!openSec);
+  }
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => showSec(t.dataset.tab));
+  openSec = null; showSec('stetce');
+
+  // ---------- Rate my art (AI) ----------
+  function imageForAI() {
+    commitSel();
+    const m = Math.max(W,H);
+    let cw, ch, smooth = false;
+    if (m <= 512) { const sc = Math.floor(512/m); cw = W*sc; ch = H*sc; }
+    else if (m <= 768) { cw = W; ch = H; }
+    else { const k = 768/m; cw = Math.round(W*k); ch = Math.round(H*k); smooth = true; }
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0,0,cw,ch);
+    g.imageSmoothingEnabled = smooth;
+    g.drawImage(draw, 0, 0, cw, ch);
+    return c.toDataURL('image/png').split(',')[1];
+  }
+  function showRate(score, comment, tip) {
+    const out = $('rateOut'); out.textContent = '';
+    const big = document.createElement('div');
+    big.style.cssText = 'font-size:34px;font-weight:700;margin-bottom:6px';
+    big.textContent = score + ' / 10';
+    big.style.color = score >= 8 ? '#4bd081' : score >= 5 ? '#ffc90e' : '#ff7f7f';
+    const c = document.createElement('div'); c.textContent = comment;
+    const t = document.createElement('div'); t.style.cssText = 'margin-top:8px;color:#9ab'; t.textContent = '💡 ' + tip;
+    out.append(big, c, t);
+  }
+  const rateMsg = txt => { $('rateOut').textContent = txt; };
+  $('rateBtn').onclick = () => { commitSel(); updateGhost(); $('rateOut').textContent = ''; $('rateDlg').showModal(); $('rateSubject').focus(); };
+  $('rateClose').onclick = () => $('rateDlg').close();
+  $('rateGo').onclick = async () => {
+    const subject = $('rateSubject').value.trim();
+    if (!AI_URL) return rateMsg('AI zatím není nastavená. V souboru index.html vyplň AI_URL (viz návod).');
+    if (!subject) return rateMsg('Napiš, co kresba má představovat.');
+    const btn = $('rateGo'); btn.disabled = true; rateMsg('Hodnotím… 🤔');
+    try {
+      const res = await fetch(AI_URL, { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ subject, image: imageForAI() }) });
+      if (res.status === 429) throw new Error('Moc hodnocení za sebou, zkus to za chvíli.');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || typeof data.score !== 'number') throw new Error('Hodnocení se nepovedlo, zkus to znovu.');
+      showRate(Math.max(0, Math.min(10, Math.round(data.score))), String(data.comment || ''), String(data.tip || ''));
+    } catch (err) {
+      rateMsg(err.message && !/fetch|network/i.test(err.message) ? err.message : 'Nepodařilo se spojit se serverem.');
+    }
+    setTimeout(() => { btn.disabled = false; }, 8000);
+  };
+
+  updateGeoUI();
+
+  // init
+  setColor([0,0,0]);
+  selectShape('rect');
+  setTool('pen');
+  newCanvas(64,64);
+})();
+</script>
+</body>
+</html>
